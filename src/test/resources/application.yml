@@ -10,3 +10,6 @@ spring:
 app:
   jwt-secret: test-only-secret-key-that-is-at-least-32-bytes-long
   jwt-expiration-ms: 86400000
+  seed-admin:
+    email: test-admin@example.com
+    password: ""

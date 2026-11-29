@@ -26,6 +26,10 @@ $adminPassword = Read-Host 'PostgreSQL administrator password' -AsSecureString
 $adminPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($adminPassword)
 $appPassword = New-RandomSecret
 $jwtSecret = New-RandomSecret
+$adminEmail = Read-Host 'Initial admin username/email (default admin@brewbliss.com)'
+if ([string]::IsNullOrWhiteSpace($adminEmail)) {
+    $adminEmail = 'admin@brewbliss.com'
+}
 $adminSeedSecure = Read-Host 'Initial admin password (leave blank to skip admin account)' -AsSecureString
 $adminSeedPassword = ''
 $sqlFile = Join-Path $env:TEMP ("brew-bliss-setup-{0}.sql" -f [Guid]::NewGuid().ToString('N'))
@@ -72,7 +76,15 @@ WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'brew_bliss')
         'DB_USERNAME=brewbliss_app'
         "DB_PASSWORD=$appPassword"
         "JWT_SECRET=$jwtSecret"
+        "SEED_ADMIN_EMAIL=$adminEmail"
         "SEED_ADMIN_PASSWORD=$adminSeedPassword"
+        'SMTP_HOST='
+        'SMTP_PORT=587'
+        'SMTP_USERNAME='
+        'SMTP_PASSWORD='
+        'TWILIO_ACCOUNT_SID='
+        'TWILIO_AUTH_TOKEN='
+        'TWILIO_FROM_NUMBER='
     )
     Set-Content -Path $envFile -Value $settings -Encoding Ascii
     $completed = $true

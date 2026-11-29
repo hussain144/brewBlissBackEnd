@@ -14,14 +14,15 @@ public class DataInitializer {
     @Bean CommandLineRunner initialize(RoleRepository roles, UserRepository users,
             ProductCategoryRepository categories, ProductRepository products,
             InventoryRepository inventories, PasswordEncoder encoder,
+            @Value("${app.seed-admin.email:admin@brewbliss.com}") String seedAdminEmail,
             @Value("${app.seed-admin.password:}") String seedAdminPassword) {
         return args -> {
             roles.findByName(Enums.RoleName.ROLE_CUSTOMER).orElseGet(() ->
                     roles.save(new Role(Enums.RoleName.ROLE_CUSTOMER)));
             Role admin = roles.findByName(Enums.RoleName.ROLE_ADMIN).orElseGet(() ->
                     roles.save(new Role(Enums.RoleName.ROLE_ADMIN)));
-            if (!seedAdminPassword.isBlank() && !users.existsByEmail("admin@brewbliss.com")) {
-                User u = new User(); u.setName("Brew & Bliss Admin"); u.setEmail("admin@brewbliss.com");
+            if (!seedAdminPassword.isBlank() && !users.existsByEmail(seedAdminEmail)) {
+                User u = new User(); u.setName("Brew & Bliss Admin"); u.setEmail(seedAdminEmail);
                 u.setMobile("123453456"); u.setPassword(encoder.encode(seedAdminPassword)); u.setRoles(Set.of(admin));
                 users.save(u);
             }

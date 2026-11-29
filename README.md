@@ -18,7 +18,7 @@ mvn spring-boot:run
 
 The optional admin password is entered during setup; if skipped, no admin account is seeded. No public admin registration is provided.
 
-Hibernate updates the schema on startup. `database/schema.sql` is available for manual schema creation if desired.
+Hibernate updates the schema on startup. For an existing database, run `database/migrations/002_customer_otp.sql` once to allow phone-only accounts and create OTP storage. `database/schema.sql` is available for fresh manual schema creation.
 
 ## Tests
 
@@ -32,10 +32,26 @@ Tests use an isolated in-memory H2 database and do not require PostgreSQL.
 
 The API listens on port `8080`. Customer and admin authentication endpoints are:
 
-- `POST /api/auth/register`
-- `POST /api/auth/login`
-- `POST /api/admin/auth/login`
+- `POST /api/auth/register` - requests an email or SMS verification code
+- `POST /api/auth/register/verify-otp` - completes customer registration
+- `POST /api/auth/login` - customer email/mobile and password login
+- `POST /api/auth/login/request-otp` and `/api/auth/login/verify-otp` - passwordless customer login
+- `POST /api/admin/auth/login` - admin username and password login
 
 Product, inventory, order, delivery availability, and outlet endpoints are implemented under `/api`.
+
+Customer registration accepts email, mobile, or both. Email OTPs use SMTP; phone OTPs use Twilio and require an international-format number (10-digit Indian numbers are normalized to `+91`). Set these entries in the ignored `.env` before using OTP:
+
+```properties
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_USERNAME=your-sender@gmail.com
+SMTP_PASSWORD=your-provider-app-password
+TWILIO_ACCOUNT_SID=your-account-sid
+TWILIO_AUTH_TOKEN=your-auth-token
+TWILIO_FROM_NUMBER=+15005550006
+```
+
+Email and SMS credentials are not committed. OTPs expire after 10 minutes, are stored hashed, allow five attempts, and have a 60-second resend cooldown. OTP requests return a service-unavailable error until the selected notification channel is configured.
 
 Configure production secrets using environment variables; never commit `.env` files or credentials.
