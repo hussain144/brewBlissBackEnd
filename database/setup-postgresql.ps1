@@ -84,7 +84,8 @@ WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'brew_bliss')
         'SMTP_PASSWORD='
         'TWILIO_ACCOUNT_SID='
         'TWILIO_AUTH_TOKEN='
-        'TWILIO_FROM_NUMBER='
+        'TWILIO_WHATSAPP_FROM='
+        'TWILIO_WHATSAPP_CONTENT_SID='
     )
     Set-Content -Path $envFile -Value $settings -Encoding Ascii
     $completed = $true

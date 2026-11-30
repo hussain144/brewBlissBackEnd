@@ -20,22 +20,25 @@ public class OtpNotificationService {
     private final String smtpUsername;
     private final String twilioAccountSid;
     private final String twilioAuthToken;
-    private final String twilioFromNumber;
+    private final String twilioWhatsappFrom;
+    private final String twilioWhatsappContentSid;
     private final int expirationMinutes;
 
     public OtpNotificationService(ObjectProvider<JavaMailSender> mailSenders,
             @Value("${spring.mail.host:}") String smtpHost,
             @Value("${spring.mail.username:}") String smtpUsername,
-            @Value("${app.sms.account-sid:}") String twilioAccountSid,
-            @Value("${app.sms.auth-token:}") String twilioAuthToken,
-            @Value("${app.sms.from-number:}") String twilioFromNumber,
+            @Value("${app.twilio.account-sid:}") String twilioAccountSid,
+            @Value("${app.twilio.auth-token:}") String twilioAuthToken,
+            @Value("${app.twilio.whatsapp-from:}") String twilioWhatsappFrom,
+            @Value("${app.twilio.whatsapp-content-sid:}") String twilioWhatsappContentSid,
             @Value("${app.otp.expiration-minutes:10}") int expirationMinutes) {
         this.mailSenders = mailSenders;
         this.smtpHost = smtpHost;
         this.smtpUsername = smtpUsername;
         this.twilioAccountSid = twilioAccountSid;
         this.twilioAuthToken = twilioAuthToken;
-        this.twilioFromNumber = twilioFromNumber;
+        this.twilioWhatsappFrom = twilioWhatsappFrom;
+        this.twilioWhatsappContentSid = twilioWhatsappContentSid;
         this.expirationMinutes = expirationMinutes;
     }
 
@@ -58,16 +61,17 @@ public class OtpNotificationService {
         }
     }
 
-    public void sendSmsOtp(String phoneNumber, String code) {
-        if (twilioAccountSid.isBlank() || twilioAuthToken.isBlank() || twilioFromNumber.isBlank()) {
+    public void sendWhatsAppOtp(String phoneNumber, String code) {
+        if (twilioAccountSid.isBlank() || twilioAuthToken.isBlank()
+                || twilioWhatsappFrom.isBlank() || twilioWhatsappContentSid.isBlank()) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
-                    "SMS OTP delivery is not configured. Set Twilio settings first.");
+                    "WhatsApp OTP delivery is not configured. Set Twilio WhatsApp sender and template settings.");
         }
         LinkedMultiValueMap<String, String> form = new LinkedMultiValueMap<>();
-        form.add("To", phoneNumber);
-        form.add("From", twilioFromNumber);
-        form.add("Body", "Your Brew & Bliss verification code is " + code + ". It expires in "
-                + expirationMinutes + " minutes.");
+        form.add("To", whatsappAddress(phoneNumber));
+        form.add("From", whatsappAddress(twilioWhatsappFrom));
+        form.add("ContentSid", twilioWhatsappContentSid);
+        form.add("ContentVariables", "{\"1\":\"" + code + "\",\"2\":\"" + expirationMinutes + "\"}");
         try {
             RestClient.create()
                     .post()
@@ -78,7 +82,12 @@ public class OtpNotificationService {
                     .retrieve()
                     .toBodilessEntity();
         } catch (RestClientException exception) {
-            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "SMS provider could not deliver the OTP.");
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+                    "WhatsApp provider could not deliver the OTP.");
         }
+    }
+
+    private String whatsappAddress(String address) {
+        return address.startsWith("whatsapp:") ? address : "whatsapp:" + address;
     }
 }

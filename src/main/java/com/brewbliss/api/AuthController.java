@@ -66,7 +66,7 @@ public class AuthController {
         String mobile = normalizeMobile(request.mobile());
         String identifier = registrationIdentifier(email, mobile);
         ensureNewCustomer(email, mobile);
-        Channel channel = email != null ? Channel.EMAIL : Channel.SMS;
+        Channel channel = email != null ? Channel.EMAIL : Channel.WHATSAPP;
         otpService.issue(identifier, Purpose.REGISTRATION, channel);
         return new OtpSentResponse("Verification code sent to your registered contact.",
                 channel.name(), otpExpirationMinutes);
@@ -124,7 +124,7 @@ public class AuthController {
         User user = findUser(identifier, false).orElseThrow(() ->
                 new ResponseStatusException(HttpStatus.NOT_FOUND, "No customer account matches that identifier."));
         requireRole(user, Enums.RoleName.ROLE_CUSTOMER);
-        Channel channel = identifier.contains("@") ? Channel.EMAIL : Channel.SMS;
+        Channel channel = identifier.contains("@") ? Channel.EMAIL : Channel.WHATSAPP;
         otpService.issue(identifier, Purpose.LOGIN, channel);
         return new OtpSentResponse("Verification code sent to your registered contact.",
                 channel.name(), otpExpirationMinutes);

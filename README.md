@@ -32,7 +32,7 @@ Tests use an isolated in-memory H2 database and do not require PostgreSQL.
 
 The API listens on port `8080`. Customer and admin authentication endpoints are:
 
-- `POST /api/auth/register` - requests an email or SMS verification code
+- `POST /api/auth/register` - requests an email or WhatsApp verification code
 - `POST /api/auth/register/verify-otp` - completes customer registration
 - `POST /api/auth/login` - customer email/mobile and password login
 - `POST /api/auth/login/request-otp` and `/api/auth/login/verify-otp` - passwordless customer login
@@ -40,7 +40,7 @@ The API listens on port `8080`. Customer and admin authentication endpoints are:
 
 Product, inventory, order, delivery availability, and outlet endpoints are implemented under `/api`.
 
-Customer registration accepts email, mobile, or both. Email OTPs use SMTP; phone OTPs use Twilio and require an international-format number (10-digit Indian numbers are normalized to `+91`). Set these entries in the ignored `.env` before using OTP:
+Customer registration accepts email, mobile, or both. If an email is provided, the OTP is sent by email; otherwise phone OTPs are sent by WhatsApp. Phone numbers must use international format (10-digit Indian numbers are normalized to `+91`). Email OTP uses SMTP. WhatsApp OTP uses a Twilio WhatsApp sender and an approved Content Template. Create a template with placeholders `{{1}}` (code) and `{{2}}` (expiry in minutes), then set its Content SID and sender below:
 
 ```properties
 SMTP_HOST=smtp.gmail.com
@@ -49,9 +49,10 @@ SMTP_USERNAME=your-sender@gmail.com
 SMTP_PASSWORD=your-provider-app-password
 TWILIO_ACCOUNT_SID=your-account-sid
 TWILIO_AUTH_TOKEN=your-auth-token
-TWILIO_FROM_NUMBER=+15005550006
+TWILIO_WHATSAPP_FROM=whatsapp:+14155238886
+TWILIO_WHATSAPP_CONTENT_SID=HX...
 ```
 
-Email and SMS credentials are not committed. OTPs expire after 10 minutes, are stored hashed, allow five attempts, and have a 60-second resend cooldown. OTP requests return a service-unavailable error until the selected notification channel is configured.
+The sender above is Twilio's WhatsApp Sandbox example; recipients must join the sandbox. For production, use an approved WhatsApp sender and an approved authentication template. Email and Twilio credentials are not committed. OTPs expire after 10 minutes, are stored hashed, allow five attempts, and have a 60-second resend cooldown. OTP requests return a service-unavailable error until the selected notification channel is configured.
 
 Configure production secrets using environment variables; never commit `.env` files or credentials.

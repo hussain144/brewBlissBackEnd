@@ -30,7 +30,8 @@ app:
     expiration-minutes: ${OTP_EXPIRATION_MINUTES:10}
     cooldown-seconds: ${OTP_COOLDOWN_SECONDS:60}
     max-attempts: ${OTP_MAX_ATTEMPTS:5}
-  sms:
+  twilio:
     account-sid: ${TWILIO_ACCOUNT_SID:}
     auth-token: ${TWILIO_AUTH_TOKEN:}
-    from-number: ${TWILIO_FROM_NUMBER:}
+    whatsapp-from: ${TWILIO_WHATSAPP_FROM:}
+    whatsapp-content-sid: ${TWILIO_WHATSAPP_CONTENT_SID:}

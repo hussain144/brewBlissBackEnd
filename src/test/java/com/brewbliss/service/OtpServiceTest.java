@@ -45,6 +45,17 @@ class OtpServiceTest {
     }
 
     @Test
+    void issuesWhatsAppOtpForPhoneNumber() {
+        when(challenges.findFirstByIdentifierOrderByCreatedAtDesc("+919876543210"))
+                .thenReturn(Optional.empty());
+        when(encoder.encode(anyString())).thenReturn("hashed-code");
+
+        otpService.issue("+919876543210", OtpService.Purpose.REGISTRATION, OtpService.Channel.WHATSAPP);
+
+        verify(notifications).sendWhatsAppOtp(eq("+919876543210"), matches("\\d{6}"));
+    }
+
+    @Test
     void incorrectOtpIncrementsAttemptCount() {
         OtpChallenge challenge = new OtpChallenge();
         challenge.setIdentifier("customer@example.com");

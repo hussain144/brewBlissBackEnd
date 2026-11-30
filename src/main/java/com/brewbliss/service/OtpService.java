@@ -14,7 +14,7 @@ import java.time.Instant;
 @Service
 public class OtpService {
     public enum Purpose { REGISTRATION, LOGIN }
-    public enum Channel { EMAIL, SMS }
+    public enum Channel { EMAIL, WHATSAPP }
 
     private final OtpChallengeRepository challenges;
     private final PasswordEncoder encoder;
@@ -57,7 +57,7 @@ public class OtpService {
         challenges.save(challenge);
 
         if (channel == Channel.EMAIL) notifications.sendEmailOtp(identifier, code);
-        else notifications.sendSmsOtp(identifier, code);
+        else notifications.sendWhatsAppOtp(identifier, code);
     }
 
     @Transactional
