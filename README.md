@@ -18,7 +18,7 @@ mvn spring-boot:run
 
 The optional admin password is entered during setup; if skipped, no admin account is seeded. No public admin registration is provided.
 
-Hibernate updates the schema on startup. For an existing database, run `database/migrations/002_customer_otp.sql` once to allow phone-only accounts and create OTP storage. `database/schema.sql` is available for fresh manual schema creation.
+Hibernate updates the schema on startup. For an existing database, run `database/migrations/003_email_magic_links.sql` once to remove OTP challenge storage and create one-time email link storage. `database/schema.sql` is available for fresh manual schema creation.
 
 ## Tests
 
@@ -32,27 +32,26 @@ Tests use an isolated in-memory H2 database and do not require PostgreSQL.
 
 The API listens on port `8080`. Customer and admin authentication endpoints are:
 
-- `POST /api/auth/register` - requests an email or WhatsApp verification code
-- `POST /api/auth/register/verify-otp` - completes customer registration
+- `POST /api/auth/register` - creates a pending customer and emails a verification link
 - `POST /api/auth/login` - customer email/mobile and password login
-- `POST /api/auth/login/request-otp` and `/api/auth/login/verify-otp` - passwordless customer login
+- `POST /api/auth/login/request-link` - emails a passwordless sign-in link
+- `POST /api/auth/email-link/verify` - verifies a link and signs in
 - `POST /api/admin/auth/login` - admin username and password login
 
 Product, inventory, order, delivery availability, and outlet endpoints are implemented under `/api`.
 
-Customer registration accepts email, mobile, or both. If an email is provided, the OTP is sent by email; otherwise phone OTPs are sent by WhatsApp. Phone numbers must use international format (10-digit Indian numbers are normalized to `+91`). Email OTP uses SMTP. WhatsApp OTP uses a Twilio WhatsApp sender and an approved Content Template. Create a template with placeholders `{{1}}` (code) and `{{2}}` (expiry in minutes), then set its Content SID and sender below:
+Customer registration requires an email address and password; mobile is optional. Customers can sign in with their password or request a one-time email link. Link verification creates an authenticated session. Set SMTP and the frontend URL in the ignored `.env`:
 
 ```properties
 SMTP_HOST=smtp.gmail.com
 SMTP_PORT=587
 SMTP_USERNAME=your-sender@gmail.com
 SMTP_PASSWORD=your-provider-app-password
-TWILIO_ACCOUNT_SID=your-account-sid
-TWILIO_AUTH_TOKEN=your-auth-token
-TWILIO_WHATSAPP_FROM=whatsapp:+14155238886
-TWILIO_WHATSAPP_CONTENT_SID=HX...
+FRONTEND_BASE_URL=http://localhost:4200
+EMAIL_LINK_EXPIRATION_MINUTES=10
+EMAIL_LINK_COOLDOWN_SECONDS=60
 ```
 
-The sender above is Twilio's WhatsApp Sandbox example; recipients must join the sandbox. For production, use an approved WhatsApp sender and an approved authentication template. Email and Twilio credentials are not committed. OTPs expire after 10 minutes, are stored hashed, allow five attempts, and have a 60-second resend cooldown. OTP requests return a service-unavailable error until the selected notification channel is configured.
+Email links contain a cryptographically random, single-use token; only its SHA-256 hash is stored. Links expire after 10 minutes and have a 60-second resend cooldown. The verification page asks the user to click a button before consuming the link, to reduce accidental use by email link scanners. SMTP must be configured before email authentication can be used.
 
 Configure production secrets using environment variables; never commit `.env` files or credentials.

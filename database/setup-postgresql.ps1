@@ -82,10 +82,9 @@ WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'brew_bliss')
         'SMTP_PORT=587'
         'SMTP_USERNAME='
         'SMTP_PASSWORD='
-        'TWILIO_ACCOUNT_SID='
-        'TWILIO_AUTH_TOKEN='
-        'TWILIO_WHATSAPP_FROM='
-        'TWILIO_WHATSAPP_CONTENT_SID='
+        'FRONTEND_BASE_URL=http://localhost:4200'
+        'EMAIL_LINK_EXPIRATION_MINUTES=10'
+        'EMAIL_LINK_COOLDOWN_SECONDS=60'
     )
     Set-Content -Path $envFile -Value $settings -Encoding Ascii
     $completed = $true

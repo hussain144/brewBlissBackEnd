@@ -26,12 +26,7 @@ app:
   seed-admin:
     email: ${SEED_ADMIN_EMAIL:admin@brewbliss.com}
     password: ${SEED_ADMIN_PASSWORD:}
-  otp:
-    expiration-minutes: ${OTP_EXPIRATION_MINUTES:10}
-    cooldown-seconds: ${OTP_COOLDOWN_SECONDS:60}
-    max-attempts: ${OTP_MAX_ATTEMPTS:5}
-  twilio:
-    account-sid: ${TWILIO_ACCOUNT_SID:}
-    auth-token: ${TWILIO_AUTH_TOKEN:}
-    whatsapp-from: ${TWILIO_WHATSAPP_FROM:}
-    whatsapp-content-sid: ${TWILIO_WHATSAPP_CONTENT_SID:}
+  email-link:
+    expiration-minutes: ${EMAIL_LINK_EXPIRATION_MINUTES:10}
+    cooldown-seconds: ${EMAIL_LINK_COOLDOWN_SECONDS:60}
+  frontend-base-url: ${FRONTEND_BASE_URL:http://localhost:4200}

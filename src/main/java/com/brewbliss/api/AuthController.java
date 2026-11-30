@@ -1,14 +1,14 @@
 package com.brewbliss.api;
 
 import com.brewbliss.domain.Enums;
+import com.brewbliss.domain.EmailLinkChallenge;
 import com.brewbliss.domain.Role;
 import com.brewbliss.domain.User;
 import com.brewbliss.repository.RoleRepository;
 import com.brewbliss.repository.UserRepository;
 import com.brewbliss.security.JwtService;
-import com.brewbliss.service.OtpService;
-import com.brewbliss.service.OtpService.Channel;
-import com.brewbliss.service.OtpService.Purpose;
+import com.brewbliss.service.EmailLinkService;
+import com.brewbliss.service.EmailLinkService.Purpose;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
@@ -16,9 +16,13 @@ import jakarta.validation.constraints.Size;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
+
 import java.util.Locale;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 
 @RestController
@@ -28,69 +32,62 @@ public class AuthController {
     private final RoleRepository roles;
     private final PasswordEncoder encoder;
     private final JwtService jwt;
-    private final OtpService otpService;
-    private final int otpExpirationMinutes;
+    private final EmailLinkService emailLinks;
+    private final int emailLinkExpirationMinutes;
 
     public AuthController(UserRepository users, RoleRepository roles, PasswordEncoder encoder,
-            JwtService jwt, OtpService otpService,
-            @Value("${app.otp.expiration-minutes:10}") int otpExpirationMinutes) {
+            JwtService jwt, EmailLinkService emailLinks,
+            @Value("${app.email-link.expiration-minutes:10}") int emailLinkExpirationMinutes) {
         this.users = users;
         this.roles = roles;
         this.encoder = encoder;
         this.jwt = jwt;
-        this.otpService = otpService;
-        this.otpExpirationMinutes = otpExpirationMinutes;
+        this.emailLinks = emailLinks;
+        this.emailLinkExpirationMinutes = emailLinkExpirationMinutes;
     }
 
-    public record RegisterRequest(@Email String email, @NotBlank String name,
+    public record RegisterRequest(@NotBlank @Email String email, @NotBlank String name,
                                   String mobile, @NotBlank @Size(min = 8) String password) {}
-    public record RegisterOtpRequest(@Email String email, @NotBlank String name,
-                                     String mobile, @NotBlank @Size(min = 8) String password,
-                                     @NotBlank @Size(min = 6, max = 6) String otp) {}
+    public record EmailRequest(@NotBlank @Email String email) {}
+    public record LinkVerifyRequest(@NotBlank @Size(max = 128) String token) {}
     public record LoginRequest(String identifier, String email, @NotBlank String password) {
         String resolvedIdentifier() {
             if (identifier != null && !identifier.isBlank()) return identifier.trim();
             return email == null ? "" : email.trim();
         }
     }
-    public record OtpRequest(@NotBlank String identifier) {}
-    public record OtpVerifyRequest(@NotBlank String identifier,
-                                   @NotBlank @Size(min = 6, max = 6) String otp) {}
     public record TokenResponse(String token, String name, String role) {}
-    public record OtpSentResponse(String message, String channel, int expiresInMinutes) {}
+    public record LinkSentResponse(String message, int expiresInMinutes) {}
 
     @PostMapping("/auth/register")
     @ResponseStatus(HttpStatus.ACCEPTED)
-    public OtpSentResponse requestRegistrationOtp(@Valid @RequestBody RegisterRequest request) {
+    @Transactional
+    public LinkSentResponse requestRegistrationLink(@Valid @RequestBody RegisterRequest request) {
         String email = normalizeEmail(request.email());
         String mobile = normalizeMobile(request.mobile());
-        String identifier = registrationIdentifier(email, mobile);
-        ensureNewCustomer(email, mobile);
-        Channel channel = email != null ? Channel.EMAIL : Channel.WHATSAPP;
-        otpService.issue(identifier, Purpose.REGISTRATION, channel);
-        return new OtpSentResponse("Verification code sent to your registered contact.",
-                channel.name(), otpExpirationMinutes);
-    }
+        Optional<User> existing = users.findByEmailIgnoreCase(email);
+        User user = existing.orElseGet(User::new);
 
-    @PostMapping("/auth/register/verify-otp")
-    public TokenResponse verifyRegistrationOtp(@Valid @RequestBody RegisterOtpRequest request) {
-        String email = normalizeEmail(request.email());
-        String mobile = normalizeMobile(request.mobile());
-        String identifier = registrationIdentifier(email, mobile);
-        if (!otpService.verify(identifier, Purpose.REGISTRATION, request.otp())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid or expired verification code.");
+        if (existing.isPresent()) {
+            if (user.isEnabled() || !hasRole(user, Enums.RoleName.ROLE_CUSTOMER)) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Email is already registered.");
+            }
         }
-        ensureNewCustomer(email, mobile);
-        Role role = roles.findByName(Enums.RoleName.ROLE_CUSTOMER).orElseThrow(() ->
+
+        Role customer = roles.findByName(Enums.RoleName.ROLE_CUSTOMER).orElseThrow(() ->
                 new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Customer role is not configured."));
-        User user = new User();
+        ensureMobileAvailable(mobile, user);
         user.setEmail(email);
         user.setName(request.name().trim());
         user.setMobile(mobile);
         user.setPassword(encoder.encode(request.password()));
-        user.setRoles(Set.of(role));
+        user.setEnabled(false);
+        user.setRoles(Set.of(customer));
         users.save(user);
-        return tokenFor(user, "ROLE_CUSTOMER");
+
+        emailLinks.issue(email, Purpose.REGISTRATION);
+        return new LinkSentResponse("We sent a verification link to your email address.",
+                emailLinkExpirationMinutes);
     }
 
     @PostMapping("/auth/login")
@@ -102,6 +99,10 @@ public class AuthController {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid credentials.");
         }
         requireRole(user, Enums.RoleName.ROLE_CUSTOMER);
+        if (!user.isEnabled()) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,
+                    "Verify your email using the link sent to your email address.");
+        }
         return tokenFor(user, "ROLE_CUSTOMER");
     }
 
@@ -117,41 +118,43 @@ public class AuthController {
         return tokenFor(user, "ROLE_ADMIN");
     }
 
-    @PostMapping("/auth/login/request-otp")
+    @PostMapping("/auth/login/request-link")
     @ResponseStatus(HttpStatus.ACCEPTED)
-    public OtpSentResponse requestLoginOtp(@Valid @RequestBody OtpRequest request) {
-        String identifier = normalizeIdentifier(request.identifier());
-        User user = findUser(identifier, false).orElseThrow(() ->
-                new ResponseStatusException(HttpStatus.NOT_FOUND, "No customer account matches that identifier."));
-        requireRole(user, Enums.RoleName.ROLE_CUSTOMER);
-        Channel channel = identifier.contains("@") ? Channel.EMAIL : Channel.WHATSAPP;
-        otpService.issue(identifier, Purpose.LOGIN, channel);
-        return new OtpSentResponse("Verification code sent to your registered contact.",
-                channel.name(), otpExpirationMinutes);
+    public LinkSentResponse requestLoginLink(@Valid @RequestBody EmailRequest request) {
+        String email = normalizeEmail(request.email());
+        users.findByEmailIgnoreCase(email)
+                .filter(User::isEnabled)
+                .filter(user -> hasRole(user, Enums.RoleName.ROLE_CUSTOMER))
+                .ifPresent(user -> emailLinks.issue(email, Purpose.LOGIN));
+        return new LinkSentResponse("If an account exists for that email, we sent a sign-in link.",
+                emailLinkExpirationMinutes);
     }
 
-    @PostMapping("/auth/login/verify-otp")
-    public TokenResponse verifyLoginOtp(@Valid @RequestBody OtpVerifyRequest request) {
-        String identifier = normalizeIdentifier(request.identifier());
-        User user = findUser(identifier, false).orElseThrow(() ->
-                new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid or expired verification code."));
+    @PostMapping("/auth/email-link/verify")
+    @Transactional
+    public TokenResponse verifyEmailLink(@Valid @RequestBody LinkVerifyRequest request) {
+        EmailLinkChallenge challenge = emailLinks.consume(request.token());
+        User user = users.findByEmailIgnoreCase(challenge.getIdentifier()).orElseThrow(() ->
+                new ResponseStatusException(HttpStatus.BAD_REQUEST, "This email link is invalid or expired."));
         requireRole(user, Enums.RoleName.ROLE_CUSTOMER);
-        if (!otpService.verify(identifier, Purpose.LOGIN, request.otp())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid or expired verification code.");
+
+        Purpose purpose = Purpose.valueOf(challenge.getPurpose());
+        if (purpose == Purpose.REGISTRATION) {
+            user.setEnabled(true);
+            users.save(user);
+        } else if (!user.isEnabled()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "This email link is invalid or expired.");
         }
         return tokenFor(user, "ROLE_CUSTOMER");
     }
 
-    private void ensureNewCustomer(String email, String mobile) {
-        if (email == null && mobile == null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Provide an email address or mobile number.");
-        }
-        if (email != null && users.existsByEmailIgnoreCase(email)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Email is already registered.");
-        }
-        if (mobile != null && users.existsByMobile(mobile)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Mobile number is already registered.");
-        }
+    private void ensureMobileAvailable(String mobile, User user) {
+        if (mobile == null) return;
+        users.findByMobile(mobile).ifPresent(existing -> {
+            if (!Objects.equals(existing.getId(), user.getId())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Mobile number is already registered.");
+            }
+        });
     }
 
     private java.util.Optional<User> findUser(String identifier, boolean adminLogin) {
@@ -164,15 +167,8 @@ public class AuthController {
         return users.findByMobile(normalizeMobile(identifier));
     }
 
-    private String normalizeIdentifier(String identifier) {
-        if (identifier == null || identifier.isBlank()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Email or mobile is required.");
-        }
-        return identifier.contains("@") ? normalizeEmail(identifier) : normalizeMobile(identifier);
-    }
-
     private String normalizeEmail(String email) {
-        return email == null || email.isBlank() ? null : email.trim().toLowerCase(Locale.ROOT);
+        return email.trim().toLowerCase(Locale.ROOT);
     }
 
     private String normalizeMobile(String mobile) {
@@ -189,15 +185,14 @@ public class AuthController {
                 "Enter a phone number with country code, such as +919876543210.");
     }
 
-    private String registrationIdentifier(String email, String mobile) {
-        if (email != null) return email;
-        if (mobile != null) return mobile;
-        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Provide an email address or mobile number.");
+    private boolean hasRole(User user, Enums.RoleName expectedRole) {
+        return user.getRoles().stream().anyMatch(role -> role.getName() == expectedRole);
     }
 
     private void requireRole(User user, Enums.RoleName requiredRole) {
-        boolean hasRole = user.getRoles().stream().anyMatch(role -> role.getName() == requiredRole);
-        if (!hasRole) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "This account cannot use this login.");
+        if (!hasRole(user, requiredRole)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "This account cannot use this login.");
+        }
     }
 
     private TokenResponse tokenFor(User user, String role) {
